@@ -191,6 +191,11 @@ async def _retention_loop(db: Database, settings: Settings) -> None:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    import importlib.util
+
+    if importlib.util.find_spec("websockets") is None:
+        # Sin esto uvicorn responde 404 a /device/ws y el móvil nunca conecta.
+        raise SystemExit("Falta la librería 'websockets': el canal con el móvil no funcionaría.")
     settings = Settings.from_env()
     bundle = build_app(settings)
     if not bundle.owner.is_configured():
