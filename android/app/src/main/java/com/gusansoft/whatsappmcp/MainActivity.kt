@@ -24,6 +24,40 @@ import android.widget.Toast
 class MainActivity : Activity() {
 
     private lateinit var root: LinearLayout
+    private var pendingServer: String? = null
+    private var pendingCode: String? = null
+
+    /** Acepta wmcp://pair?server=https://…&code=XXXX (del QR o de la cámara). Solo rellena campos. */
+    private fun takePairingLink(raw: String?): Boolean {
+        val uri = runCatching { Uri.parse(raw ?: return false) }.getOrNull() ?: return false
+        if (uri.scheme != "wmcp" || uri.host != "pair") return false
+        val server = uri.getQueryParameter("server") ?: return false
+        val code = uri.getQueryParameter("code") ?: return false
+        if (!server.startsWith("https://")) return false
+        pendingServer = server.trim().trimEnd('/')
+        pendingCode = code.filter { it.isLetterOrDigit() }.take(20)
+        return true
+    }
+
+    private fun scanQr() {
+        val opts = com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(com.google.mlkit.vision.barcode.common.Barcode.FORMAT_QR_CODE)
+            .build()
+        com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(this, opts).startScan()
+            .addOnSuccessListener { b ->
+                if (takePairingLink(b.rawValue)) {
+                    Toast.makeText(this, "Comprueba el servidor y pulsa Vincular", Toast.LENGTH_LONG).show()
+                    render()
+                } else Toast.makeText(this, "Ese QR no es de vinculación de WhatsApp MCP", Toast.LENGTH_LONG).show()
+            }
+            .addOnFailureListener { Toast.makeText(this, "No se pudo abrir el escáner (Google Play services)", Toast.LENGTH_LONG).show() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (takePairingLink(intent.dataString)) render()
+    }
     private val onBridge: () -> Unit = { runOnUiThread { render() } }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -47,6 +81,7 @@ class MainActivity : Activity() {
             insets
         }
         setContentView(scroll)
+        takePairingLink(intent?.dataString)
     }
 
     override fun onResume() {
@@ -176,11 +211,16 @@ class MainActivity : Activity() {
 
     private fun renderPairing() {
         root.addView(section("Vincular con el servidor"))
-        root.addView(body("En el servidor ejecuta: whatsapp-mcp-admin pair --name \"Mi móvil\" y escribe aquí el código (caduca en 10 minutos)."))
+        root.addView(body("En el servidor ejecuta: whatsapp-mcp-admin pair --name \"Mi móvil\". Escanea el QR o escribe el código (caduca en 10 minutos)."))
+        root.addView(button("Escanear QR") { scanQr() })
+        if (pendingServer != null) {
+            root.addView(body("⚠️ Comprueba que este es TU servidor antes de vincular: $pendingServer"))
+        }
         val server = EditText(this).apply {
-            setText(Store.serverUrl); inputType = InputType.TYPE_TEXT_VARIATION_URI; hint = "https://…"
+            setText(pendingServer ?: Store.serverUrl); inputType = InputType.TYPE_TEXT_VARIATION_URI; hint = "https://…"
         }
         val code = EditText(this).apply {
+            pendingCode?.let { setText(it) }
             hint = "Código de vinculación"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
@@ -196,6 +236,7 @@ class MainActivity : Activity() {
                     btn.isEnabled = true
                     if (err != null) Toast.makeText(this, err, Toast.LENGTH_LONG).show()
                     else {
+                        pendingServer = null; pendingCode = null
                         Toast.makeText(this, "Vinculado", Toast.LENGTH_SHORT).show()
                         BridgeService.start(this)
                         render()

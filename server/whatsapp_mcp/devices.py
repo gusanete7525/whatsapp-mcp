@@ -46,6 +46,13 @@ def create_pairing_code(db: Database, name: str) -> str:
     return code
 
 
+def pairing_link(server: str, code: str) -> str:
+    """Enlace que abre la app y rellena servidor y código (la app pide confirmar antes de vincular)."""
+    from urllib.parse import urlencode
+
+    return "wmcp://pair?" + urlencode({"server": server, "code": code})
+
+
 def _normalize_code(code: str) -> str:
     return "".join(ch for ch in code.upper() if ch.isalnum())
 

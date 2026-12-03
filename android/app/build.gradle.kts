@@ -53,4 +53,6 @@ android {
 
 dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Escáner de QR de Google Play services: no necesita permiso de cámara (lo gestiona el sistema).
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 }

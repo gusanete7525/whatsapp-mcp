@@ -10,10 +10,12 @@ import os
 import sys
 import time
 
+import segno
+
 from .config import Settings
 from .crypto import FieldCipher
 from .db import Database
-from .devices import create_pairing_code
+from .devices import create_pairing_code, pairing_link
 from .oauth import OwnerAuth, WhatsAppOAuthProvider
 
 
@@ -34,6 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--stdin", action="store_true", help="Leer la contraseña de la entrada estándar")
     pp = sub.add_parser("pair", help="Crea un código de emparejamiento para el móvil (10 min)")
     pp.add_argument("--name", default="Android")
+    pp.add_argument("--no-qr", action="store_true", help="No mostrar el código QR")
     sub.add_parser("devices", help="Lista dispositivos")
     rd = sub.add_parser("revoke-device", help="Revoca un dispositivo de inmediato")
     rd.add_argument("device_id")
@@ -64,7 +67,12 @@ def main(argv: list[str] | None = None) -> int:
         print("Contraseña guardada.")
     elif args.cmd == "pair":
         code = create_pairing_code(db, args.name)
+        link = pairing_link(settings.issuer, code)
         print(f"Servidor: {settings.issuer}\nCódigo de emparejamiento (válido 10 min, un solo uso): {code}")
+        if not args.no_qr:
+            print("\nEscanéalo con la app (botón \"Escanear QR\") o con la cámara del móvil:\n")
+            segno.make(link, error="m").terminal(compact=True)
+            print(f"\n{link}")
     elif args.cmd == "devices":
         for d in db.list_devices():
             print(f"{d['id']}  {d['name']:<20} creado {_fmt_ts(d['created_at'])}  visto {_fmt_ts(d['last_seen_at'])}  {'REVOCADO' if d['revoked'] else 'activo'}")
