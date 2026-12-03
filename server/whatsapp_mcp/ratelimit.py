@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import time
 from collections import defaultdict, deque
 
@@ -30,15 +31,46 @@ class RateLimiter:
         return max(1, int(window_s - (time.monotonic() - hits[0])) + 1)
 
 
+# Rangos publicados de Cloudflare (https://www.cloudflare.com/ips/). Solo si el par directo que ve Caddy
+# pertenece a estos rangos se confía en CF-Connecting-IP; si no, se usa la IP que reporta Caddy.
+CLOUDFLARE_RANGES = tuple(
+    ipaddress.ip_network(n)
+    for n in (
+        "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18",
+        "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17",
+        "162.158.0.0/15", "104.16.0.0/13", "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+        "2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32",
+        "2a06:98c0::/29", "2c0f:f248::/32",
+    )
+)
+
+
+def _is_cloudflare(ip: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return any(addr in net for net in CLOUDFLARE_RANGES)
+
+
 def client_ip(scope: Scope, trust_proxy: bool) -> str:
-    if trust_proxy:
-        for name, value in scope.get("headers", []):
-            if name == b"x-forwarded-for":
-                return value.decode().split(",")[0].strip()
-            if name == b"x-real-ip":
-                return value.decode().strip()
+    """IP del cliente real.
+
+    Con trust_proxy, la cabecera X-Forwarded-For la pone Caddy (que descarta la que envía el cliente),
+    así que su ÚLTIMA entrada es el par directo de Caddy. Si ese par es Cloudflare, CF-Connecting-IP
+    contiene la IP del cliente; si no, el par directo es el cliente.
+    """
     client = scope.get("client")
-    return client[0] if client else "unknown"
+    direct = client[0] if client else "unknown"
+    if not trust_proxy:
+        return direct
+    headers = {k: v for k, v in scope.get("headers", [])}
+    xff = headers.get(b"x-forwarded-for")
+    peer = xff.decode().split(",")[-1].strip() if xff else (headers.get(b"x-real-ip", b"").decode().strip() or direct)
+    cf = headers.get(b"cf-connecting-ip")
+    if cf and _is_cloudflare(peer):
+        return cf.decode().strip()
+    return peer
 
 
 class RateLimitMiddleware:

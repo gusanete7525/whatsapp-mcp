@@ -1,4 +1,5 @@
 # Añadir al final de /etc/caddy/Caddyfile (sin tocar los demás bloques) y ejecutar: caddy validate && systemctl reload caddy
+# Sintaxis compatible con Caddy 2.6+ (bloque "fields").
 whatsapp-mcp.gusansoft.com {
 	reverse_proxy 127.0.0.1:8787 {
 		flush_interval -1
@@ -12,14 +13,17 @@ whatsapp-mcp.gusansoft.com {
 	log {
 		output file /var/log/caddy/whatsapp-mcp.log
 		format filter {
-			request>uri query {
-				delete code
-				delete state
-				delete rid
-				delete code_challenge
+			wrap json
+			fields {
+				request>uri query {
+					delete code
+					delete state
+					delete rid
+					delete code_challenge
+				}
+				request>headers>Authorization delete
+				request>headers>Cookie delete
 			}
-			request>headers>Authorization delete
-			request>headers>Cookie delete
 		}
 	}
 }

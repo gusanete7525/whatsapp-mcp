@@ -395,3 +395,17 @@ async def test_other_client_cannot_touch_reply(server, android):
         assert "unknown_reply" in err
         err = tool_error(await b.call_tool("whatsapp_send_reply", {"reply_id": prep["reply_id"], "text": prep["text"]}))
         assert "unknown_reply" in err
+
+
+def test_client_ip_behind_cloudflare_and_caddy():
+    from whatsapp_mcp.ratelimit import client_ip
+
+    def scope(*hdrs):
+        return {"client": ("127.0.0.1", 5000), "headers": [(k.encode(), v.encode()) for k, v in hdrs]}
+
+    # Cloudflare -> Caddy: se usa CF-Connecting-IP
+    assert client_ip(scope(("x-forwarded-for", "104.22.45.34"), ("cf-connecting-ip", "81.2.3.4")), True) == "81.2.3.4"
+    # Acceso directo al origen con CF-Connecting-IP falsificada: se ignora
+    assert client_ip(scope(("x-forwarded-for", "5.6.7.8"), ("cf-connecting-ip", "1.1.1.1")), True) == "5.6.7.8"
+    # Sin confianza en proxy: IP del socket
+    assert client_ip(scope(("x-forwarded-for", "5.6.7.8")), False) == "127.0.0.1"
