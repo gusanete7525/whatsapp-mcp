@@ -1,0 +1,27 @@
+[project]
+name = "whatsapp-mcp"
+version = "0.1.0"
+description = "Servidor MCP remoto para consultar y responder WhatsApp personal mediante un puente Android (Gusansoft)"
+requires-python = ">=3.12"
+license = { text = "Proprietary" }
+dependencies = [
+  "mcp[cli]==2.3.0",
+  "cryptography>=46",
+  "uvicorn>=0.40",
+  "starlette>=1.0",
+  "pydantic>=2.11",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pytest-asyncio>=1.0", "websockets>=15"]
+
+[project.scripts]
+whatsapp-mcp = "whatsapp_mcp.app:main"
+whatsapp-mcp-admin = "whatsapp_mcp.admin:main"
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["whatsapp_mcp*"]

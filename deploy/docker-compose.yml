@@ -1,0 +1,26 @@
+# WhatsApp MCP – Gusansoft
+# Solo escucha en 127.0.0.1: el acceso público pasa por el proxy inverso (Caddy) con HTTPS.
+name: whatsapp-mcp
+services:
+  whatsapp-mcp:
+    build: ../server
+    image: gusansoft/whatsapp-mcp:latest
+    container_name: whatsapp-mcp
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:${WMCP_HOST_PORT:-8787}:8787"
+    volumes:
+      - ./data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
