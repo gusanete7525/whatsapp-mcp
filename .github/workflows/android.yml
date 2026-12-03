@@ -1,0 +1,76 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.4.1"
+
+      - name: Preparar firma
+        env:
+          KS_B64: ${{ secrets.WMCP_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.p12"
+            echo "WMCP_KEYSTORE_FILE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Sin secreto WMCP_KEYSTORE_B64: la APK release saldrá sin firmar."
+          fi
+
+      - name: Compilar
+        working-directory: android
+        env:
+          WMCP_KEYSTORE_PASSWORD: ${{ secrets.WMCP_KEYSTORE_PASSWORD }}
+          WMCP_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          if [ -n "${WMCP_KEYSTORE_FILE:-}" ]; then
+            gradle --no-daemon assembleRelease
+            echo "APK_DIR=app/build/outputs/apk/release" >> "$GITHUB_ENV"
+          else
+            # Sin clave de firma propia: APK firmada con clave de depuración (instalable, pero las
+            # actualizaciones entre compilaciones pueden exigir desinstalar antes).
+            gradle --no-daemon assembleDebug
+            echo "APK_DIR=app/build/outputs/apk/debug" >> "$GITHUB_ENV"
+          fi
+
+      - name: Verificar firma
+        run: |
+          APK=$(ls android/$APK_DIR/*.apk | head -1)
+          "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner verify --print-certs "$APK" | head -5
+          cp "$APK" whatsapp-mcp-bridge.apk
+          sha256sum whatsapp-mcp-bridge.apk | tee whatsapp-mcp-bridge.apk.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whatsapp-mcp-bridge
+          path: |
+            whatsapp-mcp-bridge.apk
+            whatsapp-mcp-bridge.apk.sha256
+          if-no-files-found: error
+
+      - name: Publicar versión
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" whatsapp-mcp-bridge.apk whatsapp-mcp-bridge.apk.sha256 --title "$GITHUB_REF_NAME" --notes "APK del puente Android (firmada)."

@@ -16,3 +16,10 @@ android/*.keystore
 android/*.jks
 .idea/
 *.iml
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.p12
+*.jks
+*.keystore
