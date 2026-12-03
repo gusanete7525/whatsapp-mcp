@@ -51,4 +51,5 @@ Fuentes: [Get started with custom connectors using remote MCP](https://support.c
 
 ## Prueba mínima autenticada
 
-Estado: **pendiente de despliegue**. Se ha verificado localmente con el cliente oficial del SDK de MCP (OAuth completo + llamada a herramienta, ver `tests/`). La prueba con ChatGPT y Claude requiere el servidor publicado en `https://whatsapp-mcp.gusansoft.com/mcp`. Los resultados se anotarán en `docs/resultados-pruebas.md`.
+- **3/12/2026, URL pública (`https://whatsapp-mcp.gusansoft.com/mcp`) con el cliente oficial del SDK de MCP: superada.** Descubrimiento (RFC 9728/8414), registro dinámico, consentimiento con contraseña, token con `whatsapp.read whatsapp.send offline_access` y refresh token, `list_tools` (11 herramientas) y `call_tool whatsapp_get_status`. Sin token: 401 con `resource_metadata`. El cliente de prueba se revocó después.
+- **Claude y ChatGPT con la cuenta de Fernando: pendiente** de que se defina la contraseña de propietario y se añada el conector. Ver `docs/resultados-pruebas.md`.
