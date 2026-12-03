@@ -127,6 +127,19 @@ def _is_public_host(host: str) -> bool:
     return True
 
 
+def _cimd_allows_public_client(doc: dict) -> bool:
+    """El cliente CIMD puede usarse como público (PKCE, sin secreto).
+
+    ChatGPT publica token_endpoint_auth_method="private_key_jwt" (preferencia heredada) junto a
+    token_endpoint_auth_methods_supported=["none","private_key_jwt"]: el método se negocia por
+    intersección con nuestros métodos, así que basta con que "none" esté entre los admitidos.
+    """
+    supported = doc.get("token_endpoint_auth_methods_supported")
+    if isinstance(supported, list) and supported:
+        return "none" in supported
+    return (doc.get("token_endpoint_auth_method") or "none") == "none"
+
+
 class WhatsAppOAuthProvider:
     """Implementación de OAuthAuthorizationServerProvider del SDK oficial de MCP."""
 
@@ -172,27 +185,34 @@ class WhatsAppOAuthProvider:
             return None
         try:
             async with httpx2.AsyncClient(timeout=5.0, follow_redirects=False) as client:
-                resp = await client.get(url, headers={"Accept": "application/json"})
+                resp = await client.get(
+                    url, headers={"Accept": "application/json", "User-Agent": "whatsapp-mcp-oauth/1.0 (+CIMD)"}
+                )
                 if resp.status_code != 200 or len(resp.content) > CIMD_MAX_BYTES:
+                    log.warning("CIMD rechazado: HTTP %s, %d bytes", resp.status_code, len(resp.content))
                     return None
                 doc = resp.json()
-        except Exception:
-            log.warning("No se pudo obtener el documento CIMD")
+        except Exception as exc:
+            log.warning("No se pudo obtener el documento CIMD (%s)", type(exc).__name__)
             return None
         if not isinstance(doc, dict) or doc.get("client_id") != url:
+            log.warning("CIMD rechazado: client_id del documento no coincide con la URL")
             return None
-        method = doc.get("token_endpoint_auth_method") or "none"
-        if method != "none":
+        if not _cimd_allows_public_client(doc):
             # Solo clientes públicos con PKCE; private_key_jwt no está implementado.
+            log.warning("CIMD rechazado: el cliente no admite token_endpoint_auth_method=none")
             return None
-        doc = {k: v for k, v in doc.items() if k != "client_secret"}
+        allowed_keys = set(OAuthClientInformationFull.model_fields) - {"client_secret", "client_secret_expires_at"}
+        doc = {k: v for k, v in doc.items() if k in allowed_keys}
         doc["token_endpoint_auth_method"] = "none"
         try:
             info = OAuthClientInformationFull.model_validate(doc)
-        except Exception:
+        except Exception as exc:
+            log.warning("CIMD rechazado: documento no válido (%s)", type(exc).__name__)
             return None
         for uri in info.redirect_uris or []:
             if not _host_allowed(str(uri), self.settings.allowed_redirect_hosts):
+                log.warning("CIMD rechazado: dominio de redirección no permitido (%s)", urlparse(str(uri)).hostname)
                 return None
         self._cimd_cache[url] = (time.time(), info)
         return info

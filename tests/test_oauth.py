@@ -231,3 +231,80 @@ async def test_revoked_client_loses_access(server):
             headers={"Authorization": f"Bearer {token}"},
         )
         assert r.status_code == 401
+
+
+CHATGPT_CIMD = {
+    "client_id": "https://chatgpt.com/oauth/client.json",
+    "client_name": "ChatGPT",
+    "client_uri": "https://chatgpt.com/",
+    "logo_uri": "https://persistent.oaistatic.com/sonic/misc/openai-logo.png",
+    "redirect_uris": ["https://chatgpt.com/connector_platform_oauth_redirect"],
+    "grant_types": ["authorization_code", "refresh_token"],
+    "response_types": ["code"],
+    "token_endpoint_auth_method": "private_key_jwt",
+    "token_endpoint_auth_methods_supported": ["none", "private_key_jwt"],
+    "token_endpoint_auth_signing_alg": "RS256",
+    "jwks_uri": "https://chatgpt.com/oauth/jwks.json",
+}
+
+
+async def test_cimd_chatgpt_document_accepted(monkeypatch):
+    """El documento CIMD de ChatGPT (private_key_jwt preferido, 'none' admitido) se acepta como cliente público."""
+    from whatsapp_mcp import oauth as o
+    from whatsapp_mcp.config import Settings
+
+    class FakeResp:
+        status_code = 200
+
+        def __init__(self, doc):
+            import json
+
+            self.content = json.dumps(doc).encode()
+            self._doc = doc
+
+        def json(self):
+            return self._doc
+
+    docs = {}
+
+    class FakeClient:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def get(self, url, headers=None):
+            assert "User-Agent" in headers
+            return FakeResp(docs[url])
+
+    monkeypatch.setattr(o.httpx2, "AsyncClient", FakeClient)
+    monkeypatch.setattr(o, "_is_public_host", lambda h: True)
+    provider = o.WhatsAppOAuthProvider.__new__(o.WhatsAppOAuthProvider)
+    provider.settings = Settings()
+    provider._cimd_cache = {}
+
+    url = CHATGPT_CIMD["client_id"]
+    docs[url] = CHATGPT_CIMD
+    info = await provider.get_client(url)
+    assert info is not None
+    assert info.token_endpoint_auth_method == "none"
+    assert str(info.redirect_uris[0]) == "https://chatgpt.com/connector_platform_oauth_redirect"
+
+    # Solo private_key_jwt (sin 'none'): rechazado.
+    url2 = "https://example.org/only-jwt.json"
+    docs[url2] = {**CHATGPT_CIMD, "client_id": url2, "token_endpoint_auth_methods_supported": ["private_key_jwt"]}
+    assert await provider.get_client(url2) is None
+
+    # Redirección a un dominio no permitido: rechazado.
+    url3 = "https://example.org/evil.json"
+    docs[url3] = {**CHATGPT_CIMD, "client_id": url3, "redirect_uris": ["https://evil.example/cb"]}
+    assert await provider.get_client(url3) is None
+
+    # client_id que no coincide con la URL: rechazado.
+    url4 = "https://example.org/mismatch.json"
+    docs[url4] = {**CHATGPT_CIMD}
+    assert await provider.get_client(url4) is None
