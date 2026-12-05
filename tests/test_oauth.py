@@ -292,6 +292,7 @@ async def test_cimd_chatgpt_document_accepted(monkeypatch):
     info = await provider.get_client(url)
     assert info is not None
     assert info.token_endpoint_auth_method == "none"
+    info.validate_scope("offline_access whatsapp.read whatsapp.send")
     assert str(info.redirect_uris[0]) == "https://chatgpt.com/connector_platform_oauth_redirect"
 
     # Solo private_key_jwt (sin 'none'): rechazado.

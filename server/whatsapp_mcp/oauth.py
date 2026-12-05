@@ -205,6 +205,9 @@ class WhatsAppOAuthProvider:
         allowed_keys = set(OAuthClientInformationFull.model_fields) - {"client_secret", "client_secret_expires_at"}
         doc = {k: v for k, v in doc.items() if k in allowed_keys}
         doc["token_endpoint_auth_method"] = "none"
+        # Los documentos CIMD (p. ej. ChatGPT) no declaran "scope": se habilitan todos los permisos
+        # anunciados; el propietario decide en la pantalla de consentimiento qué concede.
+        doc["scope"] = " ".join(ALL_SCOPES)
         try:
             info = OAuthClientInformationFull.model_validate(doc)
         except Exception as exc:
